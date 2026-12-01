@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>POVU Audience Choice Results</title>
+<link rel="icon" href="logo.png">
+<script src="povu.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Inter", Helvetica, Arial, sans-serif; background: #0f1115; color: #fff; }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 24px 16px 40px; }
+  .kick { text-align: center; font-weight: 800; letter-spacing: .08em; color: #f2c744; font-size: 13px; }
+  h1 { font-size: 24px; margin: 6px 0 4px; text-align: center; }
+  .sub { text-align: center; color: #aab; font-size: 13px; margin: 0 0 16px; line-height: 1.45; }
+  input { width: 100%; padding: 13px; border-radius: 10px; border: 1px solid #333; background: #1a1d24; color: #fff; font-size: 16px; margin: 6px 0 12px; text-align: center; letter-spacing: .2em; }
+  .go { display: block; width: 100%; padding: 14px; border: 0; border-radius: 12px; background: #f2c744; color: #111; font-weight: 800; font-size: 16px; cursor: pointer; }
+  .err { color: #ff8a80; font-size: 13px; text-align: center; margin-top: 8px; min-height: 16px; }
+  .stat { background: #1a1d24; border: 1px solid #2a2d35; border-radius: 12px; padding: 12px; text-align: center; margin-bottom: 10px; }
+  .stat b { display: block; font-size: 26px; }
+  .stat span { color: #aab; font-size: 12px; }
+  .res { margin: 16px 0; }
+  .rt { display: flex; justify-content: space-between; gap: 10px; font-weight: 700; font-size: 15px; margin-bottom: 6px; }
+  .track { background: #2a2d35; border-radius: 6px; height: 10px; }
+  .fill { height: 10px; border-radius: 6px; background: #6b6f7a; }
+  .top .fill { background: #f2c744; }
+  .split { color: #aab; font-size: 12px; margin-top: 5px; }
+  .foot { display: flex; justify-content: space-between; color: #778; font-size: 12px; margin-top: 18px; }
+  .foot button { background: none; border: 1px solid #333; color: #ccd; border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
+  .hide { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="kick">STAFF ONLY · POINT OF VU</div>
+  <h1>Audience Choice Results</h1>
+  <p class="sub">1st pick = 3 pts · 2nd = 2 pts · 3rd = 1 pt.<br>Ties go to the film with more 1st-place votes.</p>
+
+  <div id="pinView">
+    <input id="pin" type="password" inputmode="numeric" placeholder="Staff PIN">
+    <button class="go" id="unlock">Show results</button>
+    <div class="err" id="err"></div>
+  </div>
+
+  <div id="resView" class="hide">
+    <div class="stat"><b id="voters">0</b><span>people voted</span></div>
+    <div id="list"></div>
+    <div class="foot"><span id="updated"></span><button id="refresh">Refresh</button></div>
+  </div>
+</div>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var pin = '';
+  try { pin = sessionStorage.getItem('povuPin') || ''; } catch (e) {}
+
+  function load() {
+    return povuApi({ api: 'results', pin: pin }).then(function (d) {
+      try { sessionStorage.setItem('povuPin', pin); } catch (e) {}
+      $('pinView').classList.add('hide'); $('resView').classList.remove('hide');
+      $('voters').textContent = d.voters;
+      var max = Math.max(1, d.films.length ? d.films[0].pts : 1);
+      var list = $('list'); list.innerHTML = '';
+      d.films.forEach(function (f, i) {
+        var row = document.createElement('div'); row.className = 'res' + (i < 3 && f.pts > 0 ? ' top' : '');
+        var rt = document.createElement('div'); rt.className = 'rt';
+        var a = document.createElement('span'); a.textContent = (i + 1) + '. ' + f.title;
+        var b = document.createElement('span'); b.textContent = f.pts + (f.pts === 1 ? ' pt' : ' pts');
+        rt.appendChild(a); rt.appendChild(b);
+        var tr = document.createElement('div'); tr.className = 'track';
+        var fi = document.createElement('div'); fi.className = 'fill'; fi.style.width = (f.pts / max * 100) + '%';
+        tr.appendChild(fi);
+        var sp = document.createElement('div'); sp.className = 'split';
+        sp.textContent = f.first + ' first · ' + f.second + ' second · ' + f.third + ' third';
+        row.appendChild(rt); row.appendChild(tr); row.appendChild(sp); list.appendChild(row);
+      });
+      $('updated').textContent = (d.open ? 'Voting open' : 'Voting closed') + ' · updated ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    });
+  }
+
+  $('unlock').onclick = function () {
+    pin = $('pin').value.trim();
+    $('err').textContent = '';
+    load().catch(function (e) { $('err').textContent = e.message; });
+  };
+  $('pin').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('unlock').click(); });
+  $('refresh').onclick = function () { load().catch(function () {}); };
+  setInterval(function () { if (!$('resView').classList.contains('hide')) load().catch(function () {}); }, 20000);
+  if (pin) load().catch(function () { pin = ''; });
+})();
+</script>
+</body>
+</html>

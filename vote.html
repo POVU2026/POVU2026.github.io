@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>POVU Audience Choice</title>
+<link rel="icon" href="logo.png">
+<script src="povu.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Inter", Helvetica, Arial, sans-serif; background: #0f1115; color: #fff; }
+  .wrap { max-width: 520px; margin: 0 auto; padding: 22px 16px 150px; }
+  .kick { text-align: center; font-weight: 800; letter-spacing: .08em; color: #f2c744; font-size: 13px; }
+  h1 { font-size: 26px; margin: 6px 0 4px; text-align: center; }
+  .sub { text-align: center; color: #aab; font-size: 14px; margin: 0 0 18px; line-height: 1.45; }
+  label { font-size: 13px; color: #aab; }
+  input { width: 100%; padding: 13px; border-radius: 10px; border: 1px solid #333; background: #1a1d24; color: #fff; font-size: 16px; margin: 6px 0 18px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .card { position: relative; background: none; border: 0; padding: 0; color: #fff; text-align: left; cursor: pointer; font: inherit; }
+  .poster { aspect-ratio: 2 / 3; border-radius: 10px; border: 3px solid transparent; overflow: hidden; display: flex; align-items: flex-end; padding: 8px; font-weight: 800; font-size: 12px; line-height: 1.2; text-shadow: 0 1px 3px rgba(0,0,0,.6); background-size: cover; background-position: center; }
+  .poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 7px; }
+  .card.sel .poster { border-color: #f2c744; }
+  .badge { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; background: #f2c744; color: #111; font-weight: 800; display: none; align-items: center; justify-content: center; font-size: 15px; z-index: 2; }
+  .card.sel .badge { display: flex; }
+  .t { font-size: 12px; margin-top: 5px; color: #dde; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: #16181e; border-top: 1px solid #2a2d35; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+  .picks { max-width: 520px; margin: 0 auto 8px; font-size: 13px; color: #aab; min-height: 18px; }
+  .go { display: block; max-width: 520px; margin: 0 auto; width: 100%; padding: 15px; border: 0; border-radius: 12px; background: #f2c744; color: #111; font-weight: 800; font-size: 16px; cursor: pointer; }
+  .go:disabled { opacity: .4; }
+  .err { color: #ff8a80; font-size: 13px; text-align: center; max-width: 520px; margin: 8px auto 0; min-height: 16px; }
+  .screen { text-align: center; padding-top: 30px; }
+  .big { font-size: 56px; }
+  .box { background: #1a1d24; border: 1px solid #2a2d35; border-radius: 14px; padding: 16px; margin-top: 16px; text-align: left; }
+  .row { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
+  .num { width: 28px; height: 28px; border-radius: 50%; background: #f2c744; color: #111; font-weight: 800; display: flex; align-items: center; justify-content: center; flex: none; }
+  .btn { display: block; text-align: center; padding: 14px; border-radius: 12px; background: #f2c744; color: #111; margin-top: 18px; font-weight: 800; text-decoration: none; }
+  .hide { display: none !important; }
+  .loading { text-align: center; color: #aab; padding: 40px 0; }
+</style>
+</head>
+<body>
+<div class="wrap" id="voteView">
+  <div class="kick">POINT OF VU</div>
+  <h1>Audience Choice</h1>
+  <p class="sub">Tap your top 3 films in order: 1st, 2nd, 3rd.<br>Tap a film again to un-pick it.</p>
+  <div id="emailBox" class="hide">
+    <label for="email">The email you used for your ticket</label>
+    <input id="email" type="email" inputmode="email" autocomplete="email" placeholder="you@vanderbilt.edu">
+  </div>
+  <div class="loading" id="loading">Loading films…</div>
+  <div class="grid" id="grid"></div>
+</div>
+
+<div class="bar" id="bar">
+  <div class="picks" id="picks">No films picked yet</div>
+  <button class="go" id="go" disabled>Pick 3 films</button>
+  <div class="err" id="err"></div>
+</div>
+
+<div class="wrap screen hide" id="doneView">
+  <div class="kick">POINT OF VU</div>
+  <div class="big">🎬</div>
+  <h1>Vote counted!</h1>
+  <p class="sub">Thanks for voting. Winners are announced at the end of the festival.</p>
+  <div class="box"><div style="color:#aab;font-size:12px">YOUR TOP 3</div><div id="mine"></div></div>
+</div>
+
+<div class="wrap screen hide" id="alreadyView">
+  <div class="kick">POINT OF VU</div>
+  <div class="big">✋</div>
+  <h1>You already voted</h1>
+  <p class="sub" id="alreadyMsg"></p>
+</div>
+
+<div class="wrap screen hide" id="ticketView">
+  <div class="kick">POINT OF VU</div>
+  <div class="big">🎟️</div>
+  <h1>Grab a free ticket first</h1>
+  <p class="sub" id="ticketMsg"></p>
+  <a class="btn" href="ticket.html">Get a free ticket</a>
+</div>
+
+<div class="wrap screen hide" id="closedView">
+  <div class="kick">POINT OF VU</div>
+  <div class="big">🔒</div>
+  <h1>Voting is closed</h1>
+  <p class="sub">Thanks for coming! Stay tuned for the winners.</p>
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var store = {
+    get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  };
+  var films = [], picks = [];
+
+  function show(view) {
+    ['voteView', 'doneView', 'alreadyView', 'ticketView', 'closedView'].forEach(function (v) { $(v).classList.toggle('hide', v !== view); });
+    $('bar').classList.toggle('hide', view !== 'voteView');
+    window.scrollTo(0, 0);
+  }
+
+  // A different random order for every phone, kept the same if they refresh.
+  function shuffle(list) {
+    var key = 'povuVoteOrder:' + list.map(function (f) { return f.title; }).join('|');
+    var saved = store.get(key);
+    if (saved) {
+      try {
+        var order = JSON.parse(saved);
+        var byTitle = {}; list.forEach(function (f) { byTitle[f.title] = f; });
+        var out = order.map(function (t) { return byTitle[t]; }).filter(Boolean);
+        if (out.length === list.length) return out;
+      } catch (e) {}
+    }
+    var a = list.slice();
+    for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; }
+    store.set(key, JSON.stringify(a.map(function (f) { return f.title; })));
+    return a;
+  }
+
+  function hue(s) { var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360; return h; }
+
+  function poster(f) {
+    var p = document.createElement('div');
+    p.className = 'poster';
+    if (f.image) {
+      var img = document.createElement('img'); img.src = f.image; img.alt = f.title; img.loading = 'lazy';
+      p.appendChild(img);
+    } else {
+      var h = hue(f.title);
+      p.style.background = 'linear-gradient(160deg, hsl(' + h + ',55%,42%), #111)';
+      p.textContent = f.title;
+    }
+    return p;
+  }
+
+  function draw() {
+    var grid = $('grid'); grid.innerHTML = '';
+    films.forEach(function (f) {
+      var b = document.createElement('button');
+      b.className = 'card'; b.type = 'button';
+      var k = picks.indexOf(f.title);
+      if (k > -1) b.classList.add('sel');
+      var badge = document.createElement('div'); badge.className = 'badge'; badge.textContent = k > -1 ? k + 1 : '';
+      var t = document.createElement('div'); t.className = 't'; t.textContent = f.title;
+      b.appendChild(badge); b.appendChild(poster(f)); if (f.image) b.appendChild(t);
+      b.onclick = function () {
+        var i = picks.indexOf(f.title);
+        if (i > -1) picks.splice(i, 1); else if (picks.length < 3) picks.push(f.title);
+        $('err').textContent = '';
+        draw();
+      };
+      grid.appendChild(b);
+    });
+    $('picks').textContent = picks.length ? picks.map(function (t, i) { return (i + 1) + '. ' + t; }).join('   ') : 'No films picked yet';
+    var left = 3 - picks.length;
+    $('go').disabled = left > 0;
+    $('go').textContent = left > 0 ? 'Pick ' + left + ' more film' + (left === 1 ? '' : 's') : 'Submit my top 3';
+  }
+
+  function showDone(list) {
+    var box = $('mine'); box.innerHTML = '';
+    list.forEach(function (t, i) {
+      var r = document.createElement('div'); r.className = 'row';
+      var n = document.createElement('div'); n.className = 'num'; n.textContent = i + 1;
+      var s = document.createElement('div'); s.textContent = t;
+      r.appendChild(n); r.appendChild(s); box.appendChild(r);
+    });
+    show('doneView');
+  }
+
+  var needEmail = false;
+  // One vote per phone: each phone gets its own random ID, saved on the phone.
+  var voterId = store.get('povuVoterId');
+  if (!voterId) {
+    voterId = 'phone-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    store.set('povuVoterId', voterId);
+  }
+  $('email').value = store.get('povuVoteEmail') || '';
+
+  $('go').onclick = function () {
+    var email = voterId;
+    if (needEmail) {
+      email = $('email').value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('err').textContent = 'Enter your ticket email first.'; $('email').focus(); return; }
+      store.set('povuVoteEmail', email);
+    }
+    $('go').disabled = true; $('go').textContent = 'Submitting…'; $('err').textContent = '';
+    povuApi({ api: 'vote', email: email, picks: JSON.stringify(picks) })
+      .then(function (r) {
+        if (r.status === 'counted') { store.set('povuVoted', JSON.stringify(r.picks)); showDone(r.picks); }
+        else if (r.status === 'already') { $('alreadyMsg').textContent = needEmail ? 'Each ticket gets one vote, and ' + r.email + ' already voted at ' + r.at + '.' : 'Each phone gets one vote, and this phone already voted at ' + r.at + '.'; show('alreadyView'); }
+        else if (r.status === 'noticket') { $('ticketMsg').textContent = r.email + ' isn’t on the ticket list. Get a free ticket (takes 20 seconds), then come back and vote with the same email.'; show('ticketView'); }
+      })
+      .catch(function (e) { $('err').textContent = e.message; draw(); });
+  };
+
+  var voted = store.get('povuVoted');
+  if (voted) { try { showDone(JSON.parse(voted)); return; } catch (e) {} }
+
+  povuApi({ api: 'films' })
+    .then(function (d) {
+      $('loading').classList.add('hide');
+      if (!d.open) { show('closedView'); return; }
+      needEmail = !!d.requireTicket;
+      $('emailBox').classList.toggle('hide', !needEmail);
+      films = shuffle(d.films);
+      draw();
+    })
+    .catch(function (e) { $('loading').textContent = 'Couldn’t load the films. Check your connection and refresh.'; });
+})();
+</script>
+</body>
+</html>
