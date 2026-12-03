@@ -194,6 +194,16 @@
   }
   $('email').value = store.get('povuVoteEmail') || '';
 
+  // Busy moments (hundreds voting at once): quietly retry a few times before showing an error.
+  function apiRetry(params, tries) {
+    return povuApi(params).catch(function (e) {
+      var busy = /too many|lock|timed? ?out|busy|Something went wrong|Failed to fetch|NetworkError|Load failed|Unexpected token/i.test(e.message || '');
+      if (!busy || tries <= 1) throw e;
+      $('err').textContent = 'Busy right now, still trying…';
+      return new Promise(function (r) { setTimeout(r, 1500 + Math.random() * 2500); }).then(function () { return apiRetry(params, tries - 1); });
+    });
+  }
+
   function submit() {
     if (picks.length < 3) return;
     var email = voterId;
@@ -203,17 +213,18 @@
       store.set('povuVoteEmail', email);
     }
     $('go').disabled = true; $('go').textContent = 'Submitting…'; $('err').textContent = '';
-    povuApi({ api: 'vote', email: email, picks: JSON.stringify(picks), cred: cred || '' })
+    apiRetry({ api: 'vote', email: email, picks: JSON.stringify(picks), cred: cred || '' }, 5)
       .then(function (r) {
+        $('err').textContent = '';
         if (r.status === 'counted') { if (!needGoogle) store.set('povuVoted', JSON.stringify(r.picks)); showDone(r.picks); }
-        else if (r.status === 'already') { $('alreadyMsg').textContent = needGoogle ? 'Each Google account gets one vote, and ' + r.email + ' already voted at ' + r.at + '.' : needEmail ? 'Each ticket gets one vote, and ' + r.email + ' already voted at ' + r.at + '.' : 'Each phone gets one vote, and this phone already voted at ' + r.at + '.'; show('alreadyView'); }
+        else if (r.status === 'already') { $('alreadyMsg').textContent = needGoogle ? 'Each person only gets one vote, and you already voted at ' + r.at + '.' : needEmail ? 'Each ticket gets one vote, and ' + r.email + ' already voted at ' + r.at + '.' : 'Each phone gets one vote, and this phone already voted at ' + r.at + '.'; show('alreadyView'); }
         else if (r.status === 'noticket') { $('ticketMsg').textContent = r.email + ' isn’t on the ticket list. Get a free ticket (takes 20 seconds), then come back and vote with the same email.'; show('ticketView'); }
       })
       .catch(function (e) { if (/sign-in/i.test(e.message)) cred = null; $('err').textContent = e.message; draw(); });
   }
   $('go').onclick = submit;
 
-  povuApi({ api: 'films' })
+  apiRetry({ api: 'films' }, 4)
     .then(function (d) {
       $('loading').classList.add('hide');
       if (!d.open) { show('closedView'); return; }
