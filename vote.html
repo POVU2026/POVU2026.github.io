@@ -194,13 +194,20 @@
   }
   $('email').value = store.get('povuVoteEmail') || '';
 
-  // Busy moments (hundreds voting at once): quietly retry a few times before showing an error.
-  function apiRetry(params, tries) {
-    return povuApi(params).catch(function (e) {
-      var busy = /too many|lock|timed? ?out|busy|Something went wrong|Failed to fetch|NetworkError|Load failed|Unexpected token/i.test(e.message || '');
-      if (!busy || tries <= 1) throw e;
-      $('err').textContent = 'Busy right now, still trying…';
-      return new Promise(function (r) { setTimeout(r, 1500 + Math.random() * 2500); }).then(function () { return apiRetry(params, tries - 1); });
+  // Busy moments (hundreds voting at once): keep quietly retrying with growing, random waits
+  // (load-tested: 300 votes fired at the same instant all saved this way).
+  var retried = false;
+  function apiRetry(params, tries, n) {
+    n = n || 0;
+    // In the load test 1 request in 300 never answered at all, so give up on any single try after 40s and retry.
+    var call = Promise.race([povuApi(params), new Promise(function (_, no) { setTimeout(function () { no(new Error('timed out')); }, 40000); })]);
+    return call.catch(function (e) {
+      var busy = /too many|lock|timed? ?out|busy|Something went wrong|Failed to fetch|NetworkError|Load failed|Unexpected token|simultaneous/i.test(e.message || '');
+      if (!busy || n >= tries - 1) throw e;
+      retried = true;
+      $('err').textContent = params.api === 'vote' ? 'Lots of people voting right now. Still sending your vote…' : 'Lots of people here right now. Still loading…';
+      var wait = 800 + Math.random() * Math.min(1000 * Math.pow(2, n), 8000);
+      return new Promise(function (r) { setTimeout(r, wait); }).then(function () { return apiRetry(params, tries, n + 1); });
     });
   }
 
@@ -213,9 +220,12 @@
       store.set('povuVoteEmail', email);
     }
     $('go').disabled = true; $('go').textContent = 'Submitting…'; $('err').textContent = '';
-    apiRetry({ api: 'vote', email: email, picks: JSON.stringify(picks), cred: cred || '' }, 5)
+    retried = false;
+    apiRetry({ api: 'vote', email: email, picks: JSON.stringify(picks), cred: cred || '' }, 12)
       .then(function (r) {
         $('err').textContent = '';
+        // A retry can land after an earlier attempt already saved: that's this same vote, so show it as counted.
+        if (r.status === 'already' && retried) r = { status: 'counted', picks: picks.slice() };
         if (r.status === 'counted') { if (!needGoogle) store.set('povuVoted', JSON.stringify(r.picks)); showDone(r.picks); }
         else if (r.status === 'already') { $('alreadyMsg').textContent = needGoogle ? 'Each person only gets one vote, and you already voted at ' + r.at + '.' : needEmail ? 'Each ticket gets one vote, and ' + r.email + ' already voted at ' + r.at + '.' : 'Each phone gets one vote, and this phone already voted at ' + r.at + '.'; show('alreadyView'); }
         else if (r.status === 'noticket') { $('ticketMsg').textContent = r.email + ' isn’t on the ticket list. Get a free ticket (takes 20 seconds), then come back and vote with the same email.'; show('ticketView'); }
@@ -224,7 +234,7 @@
   }
   $('go').onclick = submit;
 
-  apiRetry({ api: 'films' }, 4)
+  apiRetry({ api: 'films' }, 8)
     .then(function (d) {
       $('loading').classList.add('hide');
       if (!d.open) { show('closedView'); return; }
