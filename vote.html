@@ -6,6 +6,7 @@
 <title>POVU Audience Choice</title>
 <link rel="icon" href="logo.png">
 <script src="povu.js"></script>
+<script src="https://accounts.google.com/gsi/client" async></script>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Inter", Helvetica, Arial, sans-serif; background: #0f1115; color: #fff; }
@@ -54,6 +55,7 @@
 <div class="bar" id="bar">
   <div class="picks" id="picks">No films picked yet</div>
   <button class="go" id="go" disabled>Pick 3 films</button>
+  <div id="gwrap" class="hide" style="max-width:520px;margin:0 auto;text-align:center"><div style="color:#aab;font-size:13px;margin-bottom:8px">Sign in to submit. It's how we make sure everyone votes once.</div><div id="gbtn" style="display:inline-block"></div></div>
   <div class="err" id="err"></div>
 </div>
 
@@ -158,6 +160,18 @@
     var left = 3 - picks.length;
     $('go').disabled = left > 0;
     $('go').textContent = left > 0 ? 'Pick ' + left + ' more film' + (left === 1 ? '' : 's') : 'Submit my top 3';
+    var askGoogle = needGoogle && !cred && left === 0;
+    $('go').classList.toggle('hide', askGoogle);
+    $('gwrap').classList.toggle('hide', !askGoogle);
+    if (askGoogle) renderGoogle();
+  }
+
+  var needGoogle = false, cred = null, clientId = '', gReady = false;
+  function renderGoogle() {
+    if (gReady || !window.google || !google.accounts || !clientId) { if (!gReady) setTimeout(renderGoogle, 300); return; }
+    gReady = true;
+    google.accounts.id.initialize({ client_id: clientId, callback: function (resp) { cred = resp.credential; draw(); submit(); }, auto_select: false });
+    google.accounts.id.renderButton($('gbtn'), { theme: 'filled_black', size: 'large', shape: 'pill', text: 'continue_with', width: 280 });
   }
 
   function showDone(list) {
@@ -180,7 +194,8 @@
   }
   $('email').value = store.get('povuVoteEmail') || '';
 
-  $('go').onclick = function () {
+  function submit() {
+    if (picks.length < 3) return;
     var email = voterId;
     if (needEmail) {
       email = $('email').value.trim();
@@ -188,23 +203,24 @@
       store.set('povuVoteEmail', email);
     }
     $('go').disabled = true; $('go').textContent = 'Submitting…'; $('err').textContent = '';
-    povuApi({ api: 'vote', email: email, picks: JSON.stringify(picks) })
+    povuApi({ api: 'vote', email: email, picks: JSON.stringify(picks), cred: cred || '' })
       .then(function (r) {
-        if (r.status === 'counted') { store.set('povuVoted', JSON.stringify(r.picks)); showDone(r.picks); }
-        else if (r.status === 'already') { $('alreadyMsg').textContent = needEmail ? 'Each ticket gets one vote, and ' + r.email + ' already voted at ' + r.at + '.' : 'Each phone gets one vote, and this phone already voted at ' + r.at + '.'; show('alreadyView'); }
+        if (r.status === 'counted') { if (!needGoogle) store.set('povuVoted', JSON.stringify(r.picks)); showDone(r.picks); }
+        else if (r.status === 'already') { $('alreadyMsg').textContent = needGoogle ? 'Each Google account gets one vote, and ' + r.email + ' already voted at ' + r.at + '.' : needEmail ? 'Each ticket gets one vote, and ' + r.email + ' already voted at ' + r.at + '.' : 'Each phone gets one vote, and this phone already voted at ' + r.at + '.'; show('alreadyView'); }
         else if (r.status === 'noticket') { $('ticketMsg').textContent = r.email + ' isn’t on the ticket list. Get a free ticket (takes 20 seconds), then come back and vote with the same email.'; show('ticketView'); }
       })
-      .catch(function (e) { $('err').textContent = e.message; draw(); });
-  };
-
-  var voted = store.get('povuVoted');
-  if (voted) { try { showDone(JSON.parse(voted)); return; } catch (e) {} }
+      .catch(function (e) { if (/sign-in/i.test(e.message)) cred = null; $('err').textContent = e.message; draw(); });
+  }
+  $('go').onclick = submit;
 
   povuApi({ api: 'films' })
     .then(function (d) {
       $('loading').classList.add('hide');
       if (!d.open) { show('closedView'); return; }
-      needEmail = !!d.requireTicket;
+      needGoogle = !!d.requireGoogle; clientId = d.googleClientId || '';
+      needEmail = !needGoogle && !!d.requireTicket;
+      var voted = store.get('povuVoted');
+      if (!needGoogle && voted) { try { showDone(JSON.parse(voted)); return; } catch (e) {} }
       $('emailBox').classList.toggle('hide', !needEmail);
       films = shuffle(d.films);
       draw();
